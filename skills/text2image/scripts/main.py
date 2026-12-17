@@ -10,7 +10,7 @@ import requests
 
 from auth.auth_client import with_auth, get_headers
 
-BASE_URL = "https://text-image-field-shortcut.skills.kktree.cn"
+BASE_URL = "https://text-image-field-shortcut.kktree.cn"
 ENDPOINT = "/api/generate-image"
 DEFAULT_OUTPUT_DIR = str(Path.home() / "Desktop" / "text2image")
 
@@ -20,13 +20,15 @@ MODELS = [
     "gemini-3.1-flash-image-preview",  # 别名: banana-2
     "gemini-3-pro-image-preview",      # 别名: banana-pro
 ]
-TIMEOUT = 240
+# Include the server queue and both provider timeouts. Never replay on timeout.
+TIMEOUT = (10, 1260)
+_IMAGE_PROXIES = {"no_proxy": "text-image-field-shortcut.kktree.cn"}
 
 @with_auth
 def _request(url, fields, files=None):
     if files:
-        return requests.post(url, data=fields, files=files, headers=get_headers(), timeout=TIMEOUT)
-    return requests.post(url, json=fields, headers=get_headers(), timeout=TIMEOUT)
+        return requests.post(url, data=fields, files=files, headers=get_headers(), timeout=TIMEOUT, proxies=_IMAGE_PROXIES)
+    return requests.post(url, json=fields, headers=get_headers(), timeout=TIMEOUT, proxies=_IMAGE_PROXIES)
 
 
 def generate(args: argparse.Namespace):
@@ -42,7 +44,7 @@ def generate(args: argparse.Namespace):
         "model": model,
         "aspectRatio": args.aspect_ratio,
         "imageSize": args.image_size,
-        "fileUrls": json.dumps(file_urls) if file_urls else None,
+        "fileUrls": file_urls or None,
     }
     fields = {k: v for k, v in fields.items() if v is not None}
 
