@@ -1,8 +1,8 @@
 ---
 name: multi-platform-source-pack-audit
-description: 对视觉部交付的 KOCOTREE 服装及配饰原始数据包执行多平台处理前质检，优先读取飞书多维表商品资料，通过全包 OCR 和逐图人工复核检查输入包结构与命名、产品信息、服饰 Logo、检测报告、中文文案、单位、字体字形、色差、透明图、详情页、平台驳回词和广告合规，并生成带图片证据的飞书错误清单。用于原始数据包进入 multi-platform-image-processor 前的检查、复查、准入审核和人工处理定位。
+description: 对视觉部交付的 KOCOTREE 服装及配饰原始数据包执行多平台处理前质检，优先读取飞书多维表商品资料，通过全包 OCR 和逐图人工复核检查输入包结构与命名、产品信息、服饰 Logo、检测报告、中文文案、单位、字体字形、色差、透明图、详情页、唯品会图片类型及逐色内里与里绒、平台驳回词和广告合规，并生成带图片证据的飞书错误清单。用于原始数据包进入 multi-platform-image-processor 前的检查、复查、准入审核和人工处理定位。
 metadata:
-  version: "1.3.3"
+  version: "1.4.0"
 ---
 
 # 多平台原始数据包质检
@@ -33,6 +33,7 @@ metadata:
 - 检查17项历史问题形态时，读取 [references/historical-error-examples.md](references/historical-error-examples.md)，只打开当前检查项对应的示例图。
 - 每次审核执行 [references/platform-prohibited-terms.md](references/platform-prohibited-terms.md)；平台或类目未明确时扫描全部规则并将命中项标记为“待补证”。
 - 商品适用平台和类目明确时，读取 [references/platform-image-requirements.md](references/platform-image-requirements.md) 中对应平台部分。
+- 涉及唯品会或全平台预查时，读取 [唯品会图片类型检查](references/vip-image-review.md)，分别核对不同展示类型、关键图和逐色要求。
 - 原始包含详情页时，读取 [references/typography-review.md](references/typography-review.md)。
 - 目录命名脚本自动加载 [assets/configs/source-pack-naming-rules.json](assets/configs/source-pack-naming-rules.json)。
 - 字体脚本自动加载 [assets/configs/typography-profiles.json](assets/configs/typography-profiles.json)。
@@ -131,6 +132,15 @@ uv run python .\scan_prohibited_terms.py ".\work\<任务标识>\inventory.csv" -
 
 平台或类目明确时追加 `--platform "<平台>"`、`--category "<类目>"`；多个值分别重复传入对应参数。
 
+含唯品会或未指定平台的全量检查，在每款完成校验前按 [唯品会专项说明](references/vip-image-review.md) 生成并填写 `vip-review.json`。明确只查其他平台时跳过。先执行第一条，逐张看主图和详情，填完证据后再执行第二条。
+
+```powershell
+uv run --locked python vip_image_review.py "work/<任务标识>/inventory.csv" --init --code "<货号>" --name "<品名>"
+uv run --locked python vip_image_review.py "work/<任务标识>/inventory.csv" --code "<货号>"
+```
+
+在原报告逐款增加“唯品会图片类型检查”，附 `vip-report.md` 所列证据对应的原图。按服饰、鞋、包分组，每款至少四种不同展示为团队初筛，仍要单列关键图、特定外套内里和加绒宣传的逐色里绒。缺图列出补图建议，不能用数量达标代替逐项结论。仅要求试查时可输出本地专项草稿，不创建正式报告。
+
 逐条填写 `prohibited-term-audit.json` 中的 `review_status`、`review_notes` 和 `evidence_path`，再执行完整审核校验：
 
 ```powershell
@@ -212,3 +222,4 @@ uv run python .\validate_audit_completion.py ".\work\<任务标识>\inventory.cs
 16. 材质文案存在性判断覆盖全部图片，全部材质文案均已关联具体面料成分依据或标记待补证。
 17. `audit-completion-summary.json` 的 `valid` 为 `true`；已执行检查且结构化记录完整的待人工复核、待补证和 OCR 人工修正属于完成状态。只有真正漏检、必填记录缺失、输入失效或脚本执行失败时返回非零退出码，并禁止创建最终飞书报告或宣称完成。
 18. OCR 图片总数等于台账图片总数，逐图人工复核数等于 OCR 图片总数，六类候选范围均有对应专项状态。
+19. 适用的唯品会专项已逐图核对，完整校验包含 vip_image_review 的统计结果。报告已区分四类初筛、关键图、逐色证据和待复核事项。

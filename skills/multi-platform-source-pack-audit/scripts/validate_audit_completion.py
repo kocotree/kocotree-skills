@@ -18,6 +18,7 @@ from validate_visual_review import (
     load_config as load_visual_config,
 )
 from validate_visual_review import validate_visual_review
+from vip_image_review import evaluate as evaluate_vip
 
 LOGGER = logging.getLogger("audit_completion_validator")
 DEFAULT_PROHIBITED_CONFIG = (
@@ -1226,6 +1227,16 @@ def validate_prohibited_term_audit(
     return stats, errors
 
 
+def check_vip(rows, folder, code, platforms, sku_records=()):
+    """全平台或含唯品会的质检必须提供本款逐图记录，不信任手填汇总。"""
+    if platforms and "唯品会" not in platforms:
+        return None
+    path = folder / "vip-review.json"
+    if not path.is_file():
+        raise ValueError("缺少 vip-review.json，请完成唯品会图片类型检查")
+    return evaluate_vip(rows, json.loads(path.read_text(encoding="utf-8")), code, sku_records)
+
+
 def validate_audit_completion(
     inventory_path: Path,
     reference_data_path: Path,
@@ -1288,6 +1299,16 @@ def validate_audit_completion(
     errors.extend(material_errors)
     errors.extend(ad_errors)
     errors.extend(prohibited_errors)
+    vip_stats = None
+    try:
+        scope = json.loads(prohibited_term_audit_path.read_text(encoding="utf-8"))
+        reference = json.loads(reference_data_path.read_text(encoding="utf-8"))
+        vip_stats = check_vip(
+            rows, inventory_path.parent, reference["product_code"], scope["platforms"],
+            reference.get("records", {}).get("sku_external", []),
+        )
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+        add_error(errors, "vip", "", "vip-review.json", str(exc))
     return {
         "schema_version": 1,
         "inventory": str(inventory_path.resolve()),
@@ -1303,6 +1324,7 @@ def validate_audit_completion(
             "material": material_stats,
             "ad_compliance": ad_stats,
             "prohibited_terms": prohibited_stats,
+            "vip_image_review": vip_stats,
         },
         "errors": errors,
     }

@@ -5,6 +5,9 @@ description = "多平台原始数据包质检的只读辅助工具"
 requires-python = ">=3.11"
 dependencies = [
     "onnxruntime>=1.29.0,<2.0.0",
+    # OpenCV 5.0.0.93 的 ARM 缩放会在 RapidOCR 读取 1444px 主图时崩溃。
+    "opencv-python==4.11.0.86; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "opencv-python==5.0.0.93; sys_platform != 'darwin' or platform_machine != 'arm64'",
     "pillow>=11.3.0",
     "rapidocr>=3.9.2,<4.0.0",
     "xlrd>=2.0.1",
