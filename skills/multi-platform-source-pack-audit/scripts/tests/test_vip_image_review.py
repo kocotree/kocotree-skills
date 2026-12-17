@@ -92,7 +92,11 @@ class VipReviewTests(unittest.TestCase):
         data.update(lining="yes", fleece="yes")
         evidence = data["images"]["详情/3.jpg"]
         evidence.update(
-            types=["内里"], lining=["黑"], fleece=["黑"], note="黑色里绒局部"
+            surface="里绒",
+            types=["内里"],
+            lining=["黑"],
+            fleece=["黑"],
+            note="黑色里绒局部",
         )
         result = self.check(data)
         self.assertEqual("达标", result["coverage"])
@@ -127,23 +131,69 @@ class VipReviewTests(unittest.TestCase):
         data = self.review("防风外套")
         data.update(lining="yes", colors=[])
         self.assertTrue(self.check(data)["pending"])
-        data = self.review("运动袜")
-        self.assertEqual("待复核", self.check(data)["coverage"])
 
-    def test_special_categories_do_not_inherit_garment_key_gaps(self):
-        tags = ("侧面", "侧面", "细节", "细节", "平铺")
-        for name in ("运动袜", "文胸", "内裤", "户外帽"):
-            result = self.check(self.review(name, tags))
-            self.assertEqual("待复核", result["coverage"])
-            self.assertEqual([], result["key_gaps"])
-            self.assertTrue(result["special"])
-            if name == "户外帽":
-                self.assertTrue(any("无独立行" in item for item in result["pending"]))
-            else:
-                self.assertTrue(any("独立图表规则" in item for item in result["pending"]))
-        result = self.check(self.review("连帽羽绒服", tags))
-        self.assertEqual(["正面", "模特上身"], result["key_gaps"])
-        self.assertFalse(result["special"])
+    def test_hat_and_hooded_coat_follow_apparel_rules(self):
+        for name in ("户外帽", "连帽羽绒服"):
+            data = self.review(name)
+            result = self.check(data)
+            self.assertEqual("达标", result["coverage"])
+            self.assertFalse(result["special"])
+            self.assertEqual(["背面", "平铺"], result["missing"])
+            self.assertEqual("低风险" if name == "户外帽" else "中风险", result["risk"])
+            self.assertEqual(
+                ["正面", "模特上身"],
+                self.check(self.review(name, ["细节"] * 5))["key_gaps"],
+            )
+
+    def test_outerwear_cannot_skip_color_checks(self):
+        for name in (
+            "小风息户外马甲",
+            "儿童冲锋衣",
+            "云朵暖暖棉服",
+            "夹克",
+            "羽绒服",
+            "大衣",
+            "外套",
+        ):
+            data = self.review(name)
+            data["lining"] = "unknown"
+            data["images"]["详情/3.jpg"].update(
+                surface="里层", types=["内里"], lining=["黑"]
+            )
+            result = self.check(data)
+            self.assertEqual(["白"], result["color_gaps"]["内里"])
+            self.assertEqual("中风险", result["risk"])
+            self.assertEqual("达标", result["coverage"])
+            self.assertEqual(3, len(result["missing"]))
+
+    def test_outer_material_and_filling_do_not_count_as_lining(self):
+        for surface in ("外层", "填充物", "未确认", ""):
+            data = self.review("棉服")
+            image = data["images"]["详情/3.jpg"]
+            image.update(surface=surface, types=["内里"], lining=["黑"])
+            with self.assertRaises(ValueError):
+                self.check(data)
+            image.update(types=["细节"], lining=[])
+            self.assertNotIn("内里", self.check(data)["found"])
+
+    def test_sock_and_underwear_have_their_own_rules(self):
+        socks = self.review("运动袜", ["侧面", "侧面", "细节", "细节", "平铺"])
+        self.assertEqual("达标", self.check(socks)["coverage"])
+        socks["images"]["详情页/4.jpg"]["types"] = []
+        self.assertEqual("中风险", self.check(socks)["risk"])
+        for name, key in (("内衣", "内里"), ("文胸", "内里"), ("内裤", "内里裆部")):
+            data = self.review(name, ["正面", "正面", "背面", "平铺", "细节"])
+            self.assertEqual([key], self.check(data)["key_gaps"])
+            self.assertEqual("中风险", self.check(data)["risk"])
+
+    def test_missing_threshold_and_key_gap_are_independent(self):
+        for tags, risk in [
+            (["正面", "模特上身"], "中风险"),
+            (["正面", "模特上身", "平铺"], "低风险"),
+            (["正面", "平铺", "侧面", "细节"], "中风险"),
+        ]:
+            data = self.review(tags=(tags * 3)[:5])
+            self.assertEqual(risk, self.check(data)["risk"])
 
     def test_legacy_numeric_folders_require_visual_confirmation(self):
         from vip_image_review import template
@@ -205,3 +255,25 @@ class VipReviewTests(unittest.TestCase):
             (folder / "vip-review.json").write_text(json.dumps(data), encoding="utf-8")
             result = completion.check_vip(self.rows, folder, "KQ12345", ["唯品会"], sku)
             self.assertEqual({"内里": ["白", "黑"]}, result["color_gaps"])
+
+    def test_doubtful_angle_does_not_hide_color_gap_in_report(self):
+        from vip_image_review import markdown
+
+        data = self.review("儿童马甲")
+        data.update(lining="yes")
+        data["images"]["详情/3.jpg"].update(
+            status="needs_review", types=[], note="侧面不清"
+        )
+        result = self.check(data)
+        self.assertEqual("中风险", result["risk"])
+        report = markdown(result, data)
+        self.assertIn("黑", report)
+        self.assertIn("侧面不清", report)
+        self.assertIn("补图", report)
+
+    def test_fleece_requires_visible_pile(self):
+        data = self.review("加绒裤")
+        data.update(fleece="yes")
+        data["images"]["详情/3.jpg"].update(surface="里层", fleece=["白"])
+        with self.assertRaises(ValueError):
+            self.check(data)
