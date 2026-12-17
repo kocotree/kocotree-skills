@@ -28,10 +28,12 @@ from core.utils import get_logger
 
 logger = get_logger(__name__)
 
-BASE_URL = "https://text-image-field-shortcut.skills.kktree.cn"
+BASE_URL = "https://text-image-field-shortcut.kktree.cn"
 ENDPOINT = "/api/generate-image"
 MODEL = "gemini-3.1-flash-image-preview"
-TIMEOUT = 240
+# Include the server queue and both provider timeouts. Never replay on timeout.
+TIMEOUT = (10, 1260)
+_IMAGE_PROXIES = {"no_proxy": "text-image-field-shortcut.kktree.cn"}
 
 MAGENTA = (255, 0, 255)
 # 缺口外扩：向有像素的方向取多少真实像素作为上下文（像素）
@@ -203,7 +205,7 @@ def _api_request(url: str, fields: dict[str, Any], patch_bytes: bytes) -> reques
     """发送图片生成请求（带认证）。"""
     buffer = io.BytesIO(patch_bytes)
     files = [("files", ("fill_input.png", buffer, "image/png"))]
-    return requests.post(url, data=fields, files=files, headers=get_headers(), timeout=TIMEOUT)
+    return requests.post(url, data=fields, files=files, headers=get_headers(), timeout=TIMEOUT, proxies=_IMAGE_PROXIES)
 
 
 def _call_api(patch: Image.Image, output_dir: Path) -> Image.Image | None:

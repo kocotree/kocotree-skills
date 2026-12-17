@@ -18,7 +18,13 @@ from core.utils import get_logger
 
 logger = get_logger(__name__)
 
-AUTH_SERVICE_URL = os.getenv("AUTH_SERVICE_URL", "http://121.40.167.37:5050")
+AUTH_SERVICE_URL = os.getenv("AUTH_SERVICE_URL", "https://kocotree-skills-auth.kktree.cn")
+# Only bypass cached proxy DNS for the platform endpoint. Keep TLS verification.
+_AUTH_PROXIES = (
+    {"no_proxy": "kocotree-skills-auth.kktree.cn"}
+    if AUTH_SERVICE_URL.rstrip("/") == "https://kocotree-skills-auth.kktree.cn"
+    else None
+)
 _DEFAULT_TOKEN_PATH = os.path.join(Path.home(), ".kocotree-skills", "auth.json")
 _token_path = os.getenv("AUTH_TOKEN_PATH", _DEFAULT_TOKEN_PATH)
 _pending_path = os.path.join(Path.home(), ".kocotree-skills", ".auth_pending")
@@ -98,7 +104,7 @@ def _refresh() -> bool:
     if not data:
         return False
     try:
-        resp = requests.post(f"{AUTH_SERVICE_URL}/api/v1/auth/refresh", json={
+        resp = requests.post(f"{AUTH_SERVICE_URL}/api/v1/auth/refresh", proxies=_AUTH_PROXIES, json={
             "refresh_token": data["refresh_token"],
         }, timeout=10)
         result = resp.json()
@@ -113,7 +119,7 @@ def _refresh() -> bool:
 
 def _get_auth_url() -> tuple[str, str]:
     """请求 auth 服务获取飞书授权链接和 state。"""
-    resp = requests.get(f"{AUTH_SERVICE_URL}/api/v1/auth/login", timeout=10)
+    resp = requests.get(f"{AUTH_SERVICE_URL}/api/v1/auth/login", proxies=_AUTH_PROXIES, timeout=10)
     result = resp.json()
     if result.get("code") != 0:
         raise RuntimeError(f"获取授权链接失败: {result.get('msg')}")
@@ -127,7 +133,7 @@ def _poll_token(state: str) -> bool:
         time.sleep(POLL_INTERVAL)
         try:
             resp = requests.get(
-                f"{AUTH_SERVICE_URL}/api/v1/auth/poll",
+                f"{AUTH_SERVICE_URL}/api/v1/auth/poll", proxies=_AUTH_PROXIES,
                 params={"state": state},
                 timeout=10,
             )
