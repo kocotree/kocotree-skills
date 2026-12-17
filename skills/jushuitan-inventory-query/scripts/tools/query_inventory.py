@@ -20,7 +20,7 @@ from auth.auth_client import with_auth, get_headers
 import requests
 
 
-JUSHUITAN_SERVICE_URL = os.environ.get("JUSHUITAN_SERVICE_URL", "https://jushuitan.skills.kktree.cn")
+JUSHUITAN_SERVICE_URL = os.environ.get("JUSHUITAN_SERVICE_URL", "https://jushuitan-skill-service.kktree.cn")
 
 
 def render_inventory_markdown(rows: list[dict], failures: list[dict]) -> str:
