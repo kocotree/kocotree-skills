@@ -2,7 +2,7 @@
 name: multi-platform-source-pack-audit
 description: 对视觉部交付的 KOCOTREE 服装及配饰原始数据包执行多平台处理前质检，优先读取飞书多维表商品资料，通过全包 OCR 和逐图人工复核检查输入包结构与命名、产品信息、服饰 Logo、检测报告、中文文案、单位、字体字形、色差、透明图、详情页、唯品会图片类型及逐色内里与里绒、平台驳回词和广告合规，并生成带图片证据的飞书错误清单。用于原始数据包进入 multi-platform-image-processor 前的检查、复查、准入审核和人工处理定位。
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # 多平台原始数据包质检
@@ -139,7 +139,7 @@ uv run --locked python vip_image_review.py "work/<任务标识>/inventory.csv" -
 uv run --locked python vip_image_review.py "work/<任务标识>/inventory.csv" --code "<货号>"
 ```
 
-在原报告逐款增加“唯品会图片类型检查”，附 `vip-report.md` 所列证据对应的原图。按服饰、鞋、包分组，每款至少四种不同展示为团队初筛，仍要单列关键图、特定外套内里和加绒宣传的逐色里绒。缺图列出补图建议，不能用数量达标代替逐项结论。仅要求试查时可输出本地专项草稿，不创建正式报告。
+在原报告逐款增加“唯品会图片类型检查”，附 `vip-report.md` 所列证据对应的原图。按服饰、鞋、包分组，帽子按服饰核查，普通服饰和鞋包至少四种不同展示，袜子和内衣裤按表单列。马甲、冲锋衣、棉服按外套逐色查内里，外层面料特写不算内里，仍要单列关键图、特定外套内里和加绒宣传的逐色里绒。缺图列出补图建议，不能用数量达标代替逐项结论。仅要求试查时可输出本地专项草稿，不创建正式报告。
 
 逐条填写 `prohibited-term-audit.json` 中的 `review_status`、`review_notes` 和 `evidence_path`，再执行完整审核校验：
 

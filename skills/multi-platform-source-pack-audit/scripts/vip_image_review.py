@@ -14,7 +14,17 @@ TYPES = {
     "包": ("正面", "背面", "内里", "平铺", "细节", "模特上身"),
 }
 KEYS = {"服饰": ("正面", "模特上身"), "鞋": ("正面", "鞋底"), "包": ("正面", "内里")}
-SPECIAL = ("袜", "文胸", "内衣", "内裤")
+TYPES.update(
+    {
+        "袜子": ("侧面", "平铺", "细节"),
+        "文胸/内衣": ("正面", "背面", "内里", "平铺", "细节"),
+        "内裤": ("正面", "背面", "内里裆部", "平铺", "细节"),
+    }
+)
+KEYS.update(
+    {"袜子": TYPES["袜子"], "文胸/内衣": ("正面", "内里"), "内裤": ("正面", "内里裆部")}
+)
+COATS = ("马甲", "冲锋衣", "棉服", "外套", "夹克", "羽绒服", "大衣")
 DETAILS = {"详情", "详情页", "详情图", "详情页切片", "详情切片"}
 MAINS = {"主图", "更新主图", "商品主图"}
 THRESHOLD = 4
@@ -30,13 +40,15 @@ def category_hint(name):
 
 
 def special_kind(name):
-    """品类表另有规则或没有独立行的服饰，不套用普通服饰关键图。"""
-    for word in SPECIAL:
-        if word in name:
-            return word
-    if "帽" in name and "连帽" not in name:
-        return "帽"
-    return ""
+    if "内裤" in name:
+        return "内裤"
+    if "文胸" in name or "内衣" in name:
+        return "文胸/内衣"
+    return "袜子" if "袜" in name else ""
+
+
+def is_coat(name):
+    return any(word in name for word in COATS)
 
 
 def candidates(rows):
@@ -61,7 +73,7 @@ def template(rows, code, name):
         "name": name,
         "category": category_hint(name),
         "colors": [],
-        "lining": "unknown",
+        "lining": "yes" if is_coat(name) else "unknown",
         "fleece": "unknown",
         "basis": "",
         "images": {
@@ -69,6 +81,7 @@ def template(rows, code, name):
                 "sha256": row["sha256"],
                 "status": "pending",
                 "types": [],
+                "surface": "",
                 "lining": [],
                 "fleece": [],
                 "note": "",
@@ -107,7 +120,15 @@ def evaluate(rows, review, code, sku_records=()):
     if not review["basis"].strip():
         raise ValueError("请记录品类、颜色、内里适用性和加绒宣传的判断依据")
     colors = labels(review["colors"], "颜色")
-    if "yes" in (review["lining"], review["fleece"]):
+    special = special_kind(name) if category == "服饰" else ""
+    group = special or category
+    allowed = TYPES[group]
+    flags = {"lining": review["lining"], "fleece": review["fleece"]}
+    if any(flag not in ("yes", "no", "unknown") for flag in flags.values()):
+        raise ValueError("请核对逐色要求")
+    if is_coat(name):
+        flags["lining"] = "yes"
+    if "yes" in flags.values():
         missing_colors = set(sku_colors(sku_records)) - colors
         if missing_colors:
             raise ValueError(
@@ -126,7 +147,7 @@ def evaluate(rows, review, code, sku_records=()):
         if item["sha256"] != row["sha256"] or not note:
             raise ValueError(f"图片已更换或缺少画面说明 {path}")
         types = labels(item["types"], path)
-        if not types.issubset(TYPES[category]):
+        if not types.issubset(allowed):
             raise ValueError(f"图片类型与{category}不匹配 {path}")
         if status not in ("checked", "needs_review", "excluded"):
             raise ValueError(f"尚未逐图复核 {path}")
@@ -141,6 +162,15 @@ def evaluate(rows, review, code, sku_records=()):
             continue
         if row["open_status"] != "ok" or not row["sha256"]:
             raise ValueError(f"图片无法读取或未计算哈希，请标为 needs_review {path}")
+        surface = item.get("surface", "")
+        if (
+            item["lining"] or (category != "包" and types & {"内里", "内里裆部"})
+        ) and surface not in ("里层", "里绒", "裆部里层"):
+            raise ValueError(f"内里必须有里层画面依据，外层或填充物不算 {path}")
+        if "内里裆部" in types and surface != "裆部里层":
+            raise ValueError(f"缺少裆部里层证据 {path}")
+        if item["fleece"] and surface != "里绒":
+            raise ValueError(f"需确认可见里绒，不能用普通内里替代 {path}")
         signature = (types, labels(item["lining"], path), labels(item["fleece"], path))
         if seen.setdefault(row["sha256"], signature) != signature:
             raise ValueError(f"相同图片标记不一致，请对照原图 {path}")
@@ -154,25 +184,16 @@ def evaluate(rows, review, code, sku_records=()):
                 by_color[title].setdefault(color, []).append(path)
 
     pending, color_gaps = [], {}
-    if review["lining"] == "no" and any(
-        word in name for word in ("夹克", "大衣", "外套", "羽绒服")
-    ):
-        pending.append("品名含外套类提示，请复核内里豁免依据")
+    if review["lining"] == "no" and is_coat(name):
+        pending.append("已按外套逐色核查内里，请更正原记录中的不适用标记")
     if review["fleece"] == "no" and "加绒" in name:
         pending.append("品名含加绒，请核对宣传与里绒展示要求")
-    special = special_kind(name)
-    if special == "帽":
-        pending.append("帽子在品类表无独立行，关键图要求待复核")
-    elif special:
-        pending.append("特殊品类有独立图表规则，请按对应行复核，四类统计仅供参考")
     for missing_module in sorted({"主图", "详情"} - modules):
         pending.append(f"未定位{missing_module}，请确认目录或补图")
     if category_hint(name) != category:
         pending.append("品名推断与填写品类不同，请核对分组依据")
     for title, key in checks.items():
-        flag = review[key]
-        if flag not in ("yes", "no", "unknown"):
-            raise ValueError(f"请核对{title}适用范围")
+        flag = flags[key]
         if flag == "unknown":
             pending.append(f"待确认本款是否要求逐色展示{title}")
         if flag == "yes":
@@ -180,9 +201,27 @@ def evaluate(rows, review, code, sku_records=()):
                 pending.append(f"缺少在售颜色清单，无法核对{title}")
             color_gaps[title] = sorted(colors - by_color[title].keys())
 
-    if special or not modules:
+    # 团队初筛按展示类型计数。平台普通服饰行只有六种，内里另查。
+    threshold = len(allowed) if special else THRESHOLD
+    platform_types = allowed[:-1] if group == "服饰" else allowed
+    missing = [tag for tag in platform_types if tag not in found]
+    key_gaps = [tag for tag in KEYS[group] if tag not in found]
+    inconclusive = bool(uncertain) or len(modules) < 2
+    if len(modules) == 2 and any(color_gaps.values()):
+        risk = "中风险"
+    elif inconclusive and (missing or any(color_gaps.values())):
+        risk = "待复核"
+    elif key_gaps or len(missing) > 3:
+        risk = "中风险"
+    elif pending:
+        risk = "待复核"
+    elif missing:
+        risk = "低风险"
+    else:
+        risk = "未发现缺项"
+    if not modules:
         coverage = "待复核"
-    elif len(found) >= THRESHOLD:
+    elif len(found) >= threshold:
         coverage = "达标"
     elif uncertain or len(modules) < 2:
         coverage = "待复核"
@@ -195,9 +234,13 @@ def evaluate(rows, review, code, sku_records=()):
         "coverage": coverage,
         "reviewed": len(pool) - len(excluded),
         "excluded": excluded,
-        "found": {tag: found[tag] for tag in TYPES[category] if tag in found},
-        "missing": [tag for tag in TYPES[category] if tag not in found],
-        "key_gaps": [] if special else [tag for tag in KEYS[category] if tag not in found],
+        "found": {tag: found[tag] for tag in allowed if tag in found},
+        "missing": missing,
+        "inconclusive": inconclusive,
+        "key_gaps": key_gaps,
+        "threshold": threshold,
+        "risk": risk,
+        "requirements": flags,
         "special": special,
         "by_color": by_color,
         "color_gaps": color_gaps,
@@ -216,32 +259,47 @@ def markdown(result, review):
         return f"{path}（{review['images'][path]['note']}）"
 
     count = len(result["found"])
-    if result.get("special") == "帽":
-        key_gap_line = "帽子在品类表无独立行，关键图要求待复核，不套用普通服饰关键图"
-    elif result.get("special"):
-        key_gap_line = f"特殊品类（{result['special']}）按品类表对应行复核关键图，不套用普通服饰关键图"
-    else:
-        key_gap_line = f"优先核对的关键图缺口（按适用品类） {listing(result['key_gaps'])}"
+    threshold = result["threshold"]
+    group = result["special"] or result["category"]
+    action = "待核实，确认缺失后补图" if result["inconclusive"] else "缺失，建议补图"
     lines = [
         f"## 唯品会图片类型检查 · {result['code']} {result['name']}",
-        f"品类为{result['category']}，主图和详情共检查 {result['reviewed']} 张。",
+        f"品类为{group}，主图和详情共检查 {result['reviewed']} 张。",
         review["basis"],
-        f"四类初筛{result['coverage']}，确认 {count} 种。此项不能替代平台验收。",
+        f"初筛{result['coverage']}，确认 {count} 种，目标 {threshold} 种。仅作原包预查。",
         f"已找到 {listing(result['found'])}",
-        f"未确认 {listing(result['missing'])}。未确认的可选类型不必全部补齐。",
-        key_gap_line,
+        f"按品类表预估 {result['risk']}，未确认 {len(result['missing'])} 种。以平台实际审核为准。",
+        f"关键图缺口 {listing(result['key_gaps'])}",
     ]
-    if count < THRESHOLD and result["coverage"] == "不足":
-        lines.append(f"至少补 {THRESHOLD - count} 种不同展示，优先补关键图。")
+    if result["color_gaps"] and any(result["color_gaps"].values()):
+        lines.append(
+            "逐色证据不足，优先核实下列颜色并补图。图位为面料&内里图 411–415。"
+        )
+    if result["special"]:
+        lines.append("特殊品类按表单列，管控时间标注为 2027 年 1 月。")
+    for tag in result["missing"]:
+        lines.append(f"- {tag} · {action}")
+    if count < threshold and result["coverage"] == "不足":
+        lines.append(f"至少补 {threshold - count} 种不同展示，优先补关键图。")
     for tag, paths in result["found"].items():
         lines.append(f"- {tag} · {evidence(paths[0])}")
     for title, key in (("内里", "lining"), ("里绒", "fleece")):
-        scope = {"yes": "适用", "no": "不适用", "unknown": "适用性待确认"}[review[key]]
+        scope = {"yes": "适用", "no": "不适用", "unknown": "适用性待确认"}[
+            result["requirements"][key]
+        ]
         lines.append(f"### 逐色{title} · {scope}")
-        if review[key] != "no":
+        if result["requirements"][key] != "no":
             for color in review["colors"]:
                 paths = result["by_color"][title].get(color)
-                action = evidence(paths[0]) if paths else "未确认，适用时请核实或补图"
+                action = (
+                    evidence(paths[0])
+                    if paths
+                    else (
+                        "未找到已确认的证据，请核实或补图"
+                        if scope == "适用"
+                        else "未确认，请先核实，适用时补图"
+                    )
+                )
                 lines.append(f"- {color} · {action}")
     for reason in result["pending"]:
         lines.append(f"- 待补证 · {reason}")
