@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from dataclasses import dataclass
@@ -185,6 +186,13 @@ def prune_internal_runs(
             break
         if protected_resolved is not None and run_dir.resolve() == protected_resolved:
             continue
+        if (run_dir / "review.json").is_file() and (run_dir / "staging").is_dir():
+            try:
+                data = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+                if data["工作流"]["完成状态"] == "进行中":
+                    continue
+            except (OSError, KeyError, ValueError, TypeError):
+                continue
         try:
             shutil.rmtree(run_dir)
         except OSError as exc:

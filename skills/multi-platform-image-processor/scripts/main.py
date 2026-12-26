@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         ensure_token()
         logger.info("完整处理流程开始 source=%r", args.source)
         code = run_full_workflow(args)
-        logger.info("完整处理流程结束 code=%d", code)
+        logger.info("图片生成阶段结束 code=%d，实际交付以核验结果为准", code)
         return code
     except Exception as exc:
         logger.error("完整处理流程启动失败 error=%s", exc)

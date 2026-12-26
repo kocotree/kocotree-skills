@@ -151,17 +151,19 @@ def compose_certificate(
     fabric_anchor: tuple[int, int] | None = None,
     fabric_fonts: dict[str, FontAsset] | None = None,
     font_size: int = 34,
+    protect_existing_text: bool = False,
 ) -> Path:
     """生成 750×1600 合格证图。
 
     参数：
-        exported_image：BarTender 导出的合格证图片。
+        exported_image：飞书合格证主体或 BarTender 导出图。
         output：目标 JPG 路径。
         dealer_address_image：固定经销商与地址图片。
         fabric_text：可选的中文面料原文。
         fabric_anchor：面料在导出图坐标中的左上锚点。
         fabric_fonts：合格证面料使用的字体角色映射。
         font_size：面料字号。
+        protect_existing_text：电子版等级下方已有内容时切换到价格下方。
     返回值：
         生成的合格证图路径。
     """
@@ -180,6 +182,11 @@ def compose_certificate(
                 fabric_fonts,
                 font_size,
             )
+            if protect_existing_text:
+                x, y = fabric_anchor
+                region = subject.crop((x, y, subject.width, y + line_height * len(lines)))
+                if region.convert("L").getextrema()[0] < 245:
+                    raise RuntimeError("电子版等级下方已有内容，不能覆盖原字或条码")
             _draw_fabric_text(
                 subject,
                 lines,
@@ -193,7 +200,8 @@ def compose_certificate(
                 text,
                 fabric_fonts,
                 _FALLBACK_FABRIC_FONT_SIZE,
-                _CERTIFICATE_CONTENT_MAXIMUM[0],
+                (min(subject.width, _CERTIFICATE_CONTENT_MAXIMUM[0]) - 12
+                 if protect_existing_text else _CERTIFICATE_CONTENT_MAXIMUM[0]),
             )
             logger.warning(
                 "合格证等级下方无法容纳面料，使用价格下方固定布局 reason=%s",
@@ -270,7 +278,7 @@ def compose_hangtag(exported_image: Path, output: Path) -> Path:
     """生成不含面料的 800×800 吊牌图。
 
     参数：
-        exported_image：BarTender 导出的合格证图片。
+        exported_image：飞书合格证主体或 BarTender 导出图。
         output：目标 JPG 路径。
     返回值：
         生成的吊牌图路径。

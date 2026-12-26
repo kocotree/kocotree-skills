@@ -88,7 +88,9 @@ def derive(
             independent_count = len(prefix)
             logger.info("蜂享家详情前置图独立输出 count=%d KV_index=%d", independent_count, kv_index)
             detail_sources = prefix + generate_sequential_detail_pages(
-                ordered[kv_index:], staging / "详情", 790, 1600, 500 * 1024, report, 平台, "平台临时详情",
+                # 中间切片仅用于拼接。共享异常记录，只把最终交付图片计入逐图明细。
+                ordered[kv_index:], staging / "详情", 790, 1600, 500 * 1024,
+                {**report, "图片记录": []}, 平台, "平台临时详情",
             )
         detail_outputs = merge_long_detail_slices(
             detail_sources, platform_dir / "790详情页", 790, 4800, 20,

@@ -126,7 +126,7 @@ def compose_size_image(
     """生成 800×800 合格证与尺码表组合图。
 
     参数：
-        certificate_image：不含面料的 BarTender 导出图。
+        certificate_image：未追加面料的电子版主体或 BarTender 导出图。
         size_table：完整实际尺码表裁切图。
         size_unit：详情页实际使用的尺码单位文字。
         output：目标 JPG 路径。

@@ -248,3 +248,5 @@ class ColorTextTests(unittest.TestCase):
             self.assertEqual([item["类型"] for item in report["详情页模块"]["模块顺序"]],
                              ["品牌背书", "KV", "产品信息", "尺码表", "卖点"])
             self.assertEqual([item["类型"] for item in report["蜂享家详情页模块"]["模块顺序"]], kinds)
+            self.assertEqual({Path(row["输出文件"]) for row in report["图片记录"]},
+                             set((output / "790详情页").glob("*.jpg")))

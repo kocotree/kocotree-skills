@@ -31,6 +31,11 @@ def contains_exact_code(text: object, product_code: str) -> bool:
     return re.search(pattern, str(text), flags=re.IGNORECASE) is not None
 
 
+def product_directory(source: Path) -> Path:
+    """数据包及 03数据包 等编号目录从上一层识别产品。"""
+    return source.parent if re.fullmatch(r"[0-9]*数据包", source.name) else source
+
+
 def infer_product_code(source: Path) -> str:
     """从产品目录名称中识别产品货号。
 
@@ -39,13 +44,26 @@ def infer_product_code(source: Path) -> str:
     返回值：
         识别到的产品货号；无法可靠识别时返回空字符串。
     """
-    product_dir = source.parent if source.name == "数据包" else source
+    product_dir = product_directory(source)
+    # 两个货号用短横线或下划线相连时，不能当作一个货号查询。
+    name = re.sub(r"[-_]+(?=(?:KK?Q|KK)[0-9]{4,})", " ", product_dir.name, flags=re.I)
     matches = re.findall(
         r"(?<![0-9A-Za-z])([A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*)(?![0-9A-Za-z])",
-        product_dir.name,
+        name,
     )
-    unique = list(dict.fromkeys(match.upper() for match in matches))
+    unique = list(dict.fromkeys(match.rstrip("-_").upper() for match in matches))
     return unique[0] if len(unique) == 1 else ""
+
+
+def resolve_input_code(source: Path | None, supplied: str = "") -> str:
+    """预览与正式制作共用货号校验，防止旧命令指向另一款。"""
+    inferred = infer_product_code(source) if source else ""
+    code = supplied.strip().upper() or inferred
+    if not code or code.endswith(("-", "_")):
+        raise RuntimeError("无法可靠识别货号，请提供完整的 --product-code")
+    if inferred and re.fullmatch(r"(?:KK?Q|KK)[0-9]{4,}", inferred) and code != inferred:
+        raise RuntimeError(f"输入货号 {code} 与产品目录货号 {inferred} 不一致，请核实")
+    return code
 
 
 def extract_size(text: str) -> int | None:

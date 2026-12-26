@@ -10,8 +10,6 @@ from common.bartender_exporter import find_bartender_resources
 from common.environment import save_environment_state
 from common.font_assets import load_font_assets
 from common.image_resize_compress import find_pngquant
-from common.nas_paths import require_accessible_directory, to_unc_path
-from common.settings import resolve_business_paths
 from common.text_removal import initialize_text2image
 
 logger = logging.getLogger(__name__)
@@ -64,17 +62,15 @@ def validate_business_environment() -> dict[str, str]:
     if sys.platform != "win32":
         status["BarTender"] = "当前系统不支持"
         status["NAS"] = "当前系统未检查 Windows 共享目录"
-        logger.warning("当前系统不是 Windows，完整流程需要在安装 BarTender 的 Windows 执行")
+        logger.info("如需回退到 NAS 合格证，请在安装 BarTender 的 Windows 执行")
         return status
-    executable, _ = find_bartender_resources()
-    status["BarTender"] = str(executable)
-    paths = resolve_business_paths()
+    status["NAS"] = "产品信息按需读取，合格证仅在电子版缺失时检查"
     try:
-        require_accessible_directory(to_unc_path(paths.certificate_root), "BarTender 合格证目录")
-        status["NAS"] = "合格证目录可访问，产品信息目录按需读取"
+        executable, _ = find_bartender_resources()
+        status["BarTender"] = str(executable)
     except RuntimeError as exc:
-        status["NAS"] = str(exc)
-        logger.warning("NAS 业务目录检查未通过：%s", exc)
+        status["BarTender"] = str(exc)
+        logger.warning("BarTender 备用导出不可用，仍可使用飞书电子版：%s", exc)
     logger.info("业务环境检查完成：%s", status)
     return status
 

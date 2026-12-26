@@ -7,6 +7,8 @@ from typing import Any
 
 from common.bartender_exporter import export_bartender_image
 from common.certificate_composer import compose_certificate, compose_hangtag
+from common.certificate_source import fetch_certificate, verify_review
+from common.nas_paths import require_accessible_directory, to_unc_path
 from common.delivery_quality_audit import audit_business_images
 from common.font_assets import load_font_assets
 from common.product_matcher import extract_size, select_bartender_file
@@ -63,6 +65,9 @@ def generate_business_images(
     content_root: Path,
     certificate_root: Path,
     report: dict[str, Any],
+    *,
+    product_code: str,
+    run_root: Path,
 ) -> bool:
     """生成合格证图、吊牌图和尺码图。
 
@@ -75,23 +80,47 @@ def generate_business_images(
         content_root：详情图相对路径解析根目录。
         certificate_root：BarTender 文件目录。
         report：完整处理报告。
+        product_code：核实后的产品货号。
+        run_root：本次内部运行目录。
     返回值：
         图片生成和自动质检通过时返回 True。
     """
-    match = select_bartender_file(
-        certificate_root,
-        product_name,
-        representative_color,
-    )
-    report["BarTender导出"]["候选文件"] = [str(path) for path in match.candidates]
-    report["BarTender导出"]["选择说明"] = match.reason
-    if match.selected is None:
-        add_report_item(report, "失败项", "BarTender 文件匹配失败", 原因=match.reason)
-        return False
-    selected = Path(match.selected)
-    report["BarTender导出"]["选中文件"] = str(selected)
-    report["BarTender导出"]["代表颜色"] = representative_color
-    report["BarTender导出"]["代表尺码"] = extract_size(selected.stem)
+    info = report["合格证来源"] = {}
+    electronic = fetch_certificate(product_code, run_root, info)
+    verify_review(context, info)
+    if electronic is not None:
+        info["使用规则"] = "同货号共用飞书原证，尺码表取自当前数据包"
+        selected = electronic
+        details = info
+        report["BarTender导出"]["状态"] = "已使用合格证电子版，无需导出"
+    else:
+        details = report["BarTender导出"]
+        reason = f"{product_code} {product_name} 未交付。飞书{info['回退原因']}，按旧流程查找共享盘模板。"
+        try:
+            certificate_root = require_accessible_directory(
+                to_unc_path(certificate_root), "BarTender 合格证目录",
+            )
+            match = select_bartender_file(certificate_root, product_name, representative_color)
+        except (OSError, RuntimeError) as exc:
+            add_report_item(report, "失败项", f"{reason}{exc}。请检查共享盘连接和读取权限后重跑。")
+            return False
+        details["候选文件"] = [str(path) for path in match.candidates]
+        details["选择说明"] = match.reason
+        if match.selected is None:
+            candidates = "、".join(Path(path).name for path in match.candidates)
+            if "产品资料" in match.reason:
+                action = "请补齐产品资料中的正式品名和代表颜色"
+            elif candidates:
+                action = f"候选为 {candidates}。请核对同名目录、代表颜色及尺码，确认唯一模板"
+            else:
+                action = "请补齐飞书电子版或共享盘同款模板"
+            add_report_item(report, "失败项", f"{reason}{match.reason}。{action}后重跑。",
+                            查找目录=str(certificate_root), 原因=match.reason)
+            return False
+        selected = Path(match.selected)
+        details["选中文件"] = str(selected)
+        details["代表颜色"] = representative_color
+        details["代表尺码"] = extract_size(selected.stem)
     size_source_value = str(context.get("尺码表图片", "")).strip()
     size_box_value = context.get("尺码表区域")
     size_unit_text = str(context.get("尺码单位文字", "")).strip()
@@ -122,10 +151,10 @@ def generate_business_images(
     fabric_fonts = load_font_assets() if certificate_fabric_text else None
     dealer_address_image = skill_root() / "assets" / "合格证-经销商地址.jpg"
     original_material_complete = bool(context["合格证面料完整"])
-    report["BarTender导出"]["原合格证面料完整"] = original_material_complete
+    details["原合格证面料完整"] = original_material_complete
     if fabric_anchor is not None:
-        report["BarTender导出"]["合格证面料锚点"] = list(fabric_anchor)
-        report["BarTender导出"]["合格证面料字号"] = fabric_font_size
+        details["合格证面料锚点"] = list(fabric_anchor)
+        details["合格证面料字号"] = fabric_font_size
     size_source = _resolve_size_source(content_root, size_source_value)
     if not size_source.is_file():
         add_report_item(report, "失败项", "尺码表详情图不存在", 文件=str(size_source))
@@ -133,8 +162,10 @@ def generate_business_images(
     size_box = CropBox(*parse_box(size_box_value, "尺码表区域"))
     with tempfile.TemporaryDirectory(prefix="kocotree-certificate-") as temp_dir_value:
         temp_dir = Path(temp_dir_value)
-        exported = export_bartender_image(selected, temp_dir / "bartender-export.png")
-        report["BarTender导出"]["源文件保护"] = "通过"
+        exported = electronic
+        if exported is None:
+            exported = export_bartender_image(selected, temp_dir / "bartender-export.png")
+            details["源文件保护"] = "通过"
         table = extract_size_table(size_source, temp_dir / "size-table.png", size_box)
         try:
             certificate_path = compose_certificate(
@@ -145,6 +176,7 @@ def generate_business_images(
                 fabric_anchor=fabric_anchor,
                 fabric_fonts=fabric_fonts,
                 font_size=fabric_font_size,
+                protect_existing_text=electronic is not None,
             )
             hangtag_path = compose_hangtag(
                 exported,

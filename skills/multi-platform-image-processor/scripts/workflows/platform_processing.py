@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from common import (
     全部平台,
     平台模板目录名,
 )
+from common.product_matcher import infer_product_code, product_directory
 from common.quality_audit import audit_sku_branch_outputs, run_quality_audit
 from common.color_naming import resolve_color_names
 from common.outfit_note import collect_outfit_variants
@@ -43,6 +45,7 @@ def resolve_source_and_output(
     source: Path,
     output_root: Path,
     timestamp: str | None = None,
+    product_code: str = "",
 ) -> tuple[Path, Path, str]:
     """解析产品素材根目录和带产品名的时间戳输出目录。
 
@@ -50,18 +53,21 @@ def resolve_source_and_output(
         source：数据包目录或产品目录。
         output_root：本次处理的输出根目录。
         timestamp：可选的固定交付时间戳。
+        product_code：经详情图与飞书核实的货号，仅修正交付目录名。
     返回值：
         实际素材目录、产品输出目录和源产品目录名。
     """
     output_timestamp = timestamp or datetime.now().strftime("%Y%m%d-%H%M%S")
-    if source.name == "数据包":
-        product_name = source.parent.name
-        return source, output_root / f"{product_name}_{output_timestamp}", product_name
+    product_dir = product_directory(source)
     data_pack = source / "数据包"
-    if data_pack.is_dir():
-        return data_pack, output_root / f"{source.name}_{output_timestamp}", source.name
-    product_name = source.name
-    return source, output_root / f"{product_name}_{output_timestamp}", product_name
+    content = data_pack if product_dir == source and data_pack.is_dir() else source
+    label = product_dir.name
+    inferred = infer_product_code(source)
+    if inferred and product_code and inferred != product_code.upper():
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", product_code):
+            raise RuntimeError("正式货号含有不适用于输出目录的字符")
+        label = re.sub(re.escape(inferred), lambda _: product_code, label, count=1, flags=re.I)
+    return content, output_root / f"{label}_{output_timestamp}", product_dir.name
 
 
 def run_platform_processing(
@@ -98,6 +104,7 @@ def run_platform_processing(
         source_arg,
         output_arg,
         delivery_timestamp,
+        product_code,
     )
     effective_product_name = product_name.strip() or source_product_name
     report["处理配置"].update(

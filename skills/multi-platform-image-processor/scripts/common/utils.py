@@ -365,8 +365,9 @@ def finalize_report_summary(report: dict[str, Any], total_images: int | None = N
     report["工作流"]["结束时间"] = datetime.now().isoformat(timespec="seconds")
     if report["失败项"]:
         report["工作流"]["完成状态"] = "失败"
-    elif report["Agent复核建议"]:
-        report["工作流"]["完成状态"] = "部分完成"
+    elif report["Agent复核建议"] or report["风险"] or report["警告"]:
+        report["工作流"]["完成状态"] = "进行中"
+        report["工作流"]["结束时间"] = ""
     else:
         report["工作流"]["完成状态"] = "完成"
     if total_images is None:
@@ -382,6 +383,7 @@ def finalize_report_summary(report: dict[str, Any], total_images: int | None = N
         "面料检查数": len(report.get("面料检查", {}).get("检查项", [])),
         "Agent复核建议数": len(report.get("Agent复核建议", [])),
         "警告数": len(report.get("警告", [])),
+        "已核验数": len(report.get("已核验", [])),
         "风险数": len(report.get("风险", [])),
         "失败数": len(report.get("失败项", [])),
     }

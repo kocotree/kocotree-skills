@@ -128,7 +128,7 @@ class WorkflowReportTests(unittest.TestCase):
             write_report(report, path)
             data = json.loads(path.read_text(encoding="utf-8"))
 
-            self.assertEqual(data["工作流"]["完成状态"], "部分完成")
+            self.assertEqual(data["工作流"]["完成状态"], "进行中")
             self.assertEqual(data["汇总"]["Agent复核建议数"], 1)
 
     def test_delivery_audit_checks_fixed_sizes(self) -> None:
@@ -379,9 +379,6 @@ class FullWorkflowTests(unittest.TestCase):
             ), patch("workflows.full_package.prune_internal_runs"), patch(
                 "workflows.full_package.resolve_business_paths",
             ) as resolve_paths, patch(
-                "workflows.full_package.require_accessible_directory",
-                side_effect=[root, root],
-            ), patch(
                 "workflows.full_package.resolve_product_data",
                 return_value=record,
             ), patch(
@@ -392,7 +389,7 @@ class FullWorkflowTests(unittest.TestCase):
                 return_value=(0, staging_product),
             ) as platform, patch(
                 "workflows.full_package.generate_business_images",
-                return_value=True,
+                side_effect=lambda **kw: kw["report"]["Agent复核建议"].append({"任务名称": "业务图"}) or True,
             ) as business:
                 resolve_paths.return_value.product_info_root = root
                 resolve_paths.return_value.certificate_root = root
@@ -408,17 +405,19 @@ class FullWorkflowTests(unittest.TestCase):
             self.assertEqual(platform.call_args.kwargs["detail_overrides"], {})
             self.assertEqual(platform.call_args.kwargs["delivery_timestamp"], workspace.timestamp)
             business.assert_called_once()
+            self.assertEqual(business.call_args.kwargs["product_code"], "KQ26143")
             self.assertEqual(business.call_args.kwargs["product_name"], "儿童长裤")
             self.assertEqual(business.call_args.kwargs["representative_color"], "蓝色")
             self.assertEqual(business.call_args.kwargs["fabric_text"], "棉95%氨纶5%")
             self.assertEqual(business.call_args.kwargs["content_root"], source.resolve())
             self.assertFalse(material.call_args.args[3].exists())
             delivery = output / "产品_20260818-141603"
-            self.assertTrue(delivery.is_dir())
-            self.assertFalse(workspace.staging_root.exists())
+            self.assertFalse(delivery.exists())
+            self.assertTrue(staging_product.is_dir())
+            self.assertTrue((workspace.root / "review.json").is_file())
             data = json.loads(workspace.report_path.read_text(encoding="utf-8"))
-            self.assertEqual(data["工作流"]["完成状态"], "完成")
-            self.assertEqual(data["路径"]["最终输出"], str(delivery))
+            self.assertEqual(data["工作流"]["完成状态"], "进行中")
+            self.assertEqual(data["路径"]["最终输出"], "")
             self.assertEqual(data["面料检查"]["中文原文"], "棉95%氨纶5%")
             self.assertEqual(business.call_args.kwargs["certificate_root"], root)
 
